@@ -27,7 +27,7 @@ export default function Home() {
       {
         "@type": "LocalBusiness",
         name: "High-End Homes",
-        legalName: "High-End Homes GmbH i. G.",
+        legalName: "High-End Homes GmbH",
         alternateName: [
           "High End Homes",
           "Highendhomes",

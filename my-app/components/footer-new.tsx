@@ -144,7 +144,7 @@ export function Footer() {
           {/* Copyright */}
           <div className="border-t border-[rgba(255,255,255,0.08)] pt-8 text-center">
             <p className="text-white/35 text-sm" style={{ fontFamily: 'var(--font-body)', fontWeight: 300 }}>
-              © {new Date().getFullYear()} High-End Homes GmbH i. G. Alle Rechte vorbehalten.
+              © {new Date().getFullYear()} High-End Homes GmbH Alle Rechte vorbehalten.
             </p>
           </div>
         </div>

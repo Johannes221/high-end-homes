@@ -23,7 +23,7 @@ export const metadata: Metadata = {
   keywords: [
     // Brand-Varianten
     "High-End Homes",
-    "High-End Homes GmbH i. G.",
+    "High-End Homes GmbH",
     "High End Homes",
     "Highendhomes",
     "highendhomes.de",
