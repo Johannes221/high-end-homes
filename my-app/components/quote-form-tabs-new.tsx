@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Checkbox } from "@/components/ui/checkbox"
 import { CheckCircle2, DollarSign, Shield, Info } from "lucide-react"
 import { ImageUpload } from "@/components/image-upload"
+import { useSpamschutz } from "@/components/spamschutz"
 
 const buildingTypes = ["Wohnung", "Haus", "Keller", "Garage", "Dachgeschoss", "Büro", "Gewerbe", "Sonstiges"]
 const floorOptions = ["Erdgeschoss", "1. OG", "2. OG", "3. OG+", "Keller"]
@@ -58,6 +59,7 @@ export function QuoteFormTabs() {
   const [submitting, setSubmitting] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const [error, setError] = useState("")
+  const { schutz, falle, erneuern } = useSpamschutz()
 
   const [formData, setFormData] = useState<FormData>({
     name: "",
@@ -172,7 +174,7 @@ export function QuoteFormTabs() {
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ ...payload, ...schutz() }),
       })
 
       const data = await readJsonResponse<{ error?: string }>(response)
@@ -206,6 +208,7 @@ export function QuoteFormTabs() {
         imageFileNames: [],
       })
     } catch (err) {
+      erneuern()
       setError(err instanceof Error ? err.message : "Es ist ein Fehler aufgetreten")
     } finally {
       setSubmitting(false)
@@ -236,6 +239,7 @@ export function QuoteFormTabs() {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
       <div className="lg:col-span-2">
+        {falle}
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
           <TabsList className="grid w-full grid-cols-4 bg-[var(--bg-2)] border p-1" style={{ borderColor: 'rgba(255,255,255,0.08)' }}>
             <TabsTrigger value="entruempelung" className="data-[state=active]:bg-white data-[state=active]:text-black" style={{ fontFamily: 'var(--font-headline)', fontWeight: 500 }}>

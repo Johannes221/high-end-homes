@@ -1,95 +1,74 @@
 import { NextRequest, NextResponse } from "next/server"
 
 import { sendEmail } from "@/lib/email"
+import { bestaetigungHtml, deckel, escapeHtml, meldeVerdacht, schutzAntwort, sendeBestaetigung, spamVerdacht } from "@/lib/spamschutz"
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+const text = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "")
+
 export async function POST(req: NextRequest) {
   try {
-    const { name, email, phone, message, service } = await req.json()
+    const roh = await req.json()
+    const schutz = schutzAntwort(req, roh ?? {})
+    if (schutz) return schutz
 
-    if (!name || !email || !message) {
+    const name = text(roh.name, 100)
+    const email = text(roh.email, 200)
+    const phone = text(roh.phone, 40)
+    const message = text(roh.message, 5000)
+    const service = text(roh.service, 120)
+
+    if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !message) {
       return NextResponse.json(
         { error: "Name, E-Mail und Nachricht sind erforderlich" },
         { status: 400 }
       )
     }
 
-    console.log("Contact form submission:", {
-      name,
-      email,
-      phone,
-      message,
-      service,
-      timestamp: new Date().toISOString(),
-    })
+    const html = `
+        <h2>Neue Kontaktanfrage</h2>
+        ${service ? `<p><strong>Service:</strong> ${escapeHtml(service)}</p>` : ""}
+        <p><strong>Name:</strong> ${escapeHtml(name)}</p>
+        <p><strong>E-Mail:</strong> ${escapeHtml(email)}</p>
+        ${phone ? `<p><strong>Telefon:</strong> ${escapeHtml(phone)}</p>` : ""}
+        <p><strong>Nachricht:</strong></p>
+        <p>${escapeHtml(message).replace(/\n/g, "<br>")}</p>
+        <hr>
+        <p style="color: #666; font-size: 12px;">Gesendet am ${new Date().toLocaleString("de-DE")}</p>
+      `
+    const betreff = service ? `Neue Kontaktanfrage - ${service}` : "Neue Kontaktanfrage"
+
+    // Spamverdacht: nicht an High-End Homes, keine Bestätigung, Bot sieht Erfolg
+    const verdacht = spamVerdacht({ name, texte: [message, service] })
+    if (verdacht) {
+      await meldeVerdacht(verdacht, betreff, html)
+      return NextResponse.json({ success: true })
+    }
+
+    if (!deckel.anfrage.erlaubt("alle")) {
+      console.error("[contact] Stundendeckel für Anfrage-Mails erreicht")
+      return NextResponse.json({ error: "Zu viele Anfragen. Bitte versuchen Sie es später erneut." }, { status: 429 })
+    }
 
     // Interne Benachrichtigung
     await sendEmail({
       to: process.env.CONTACT_EMAIL || "bennet.pfeifer@highendhomes.de",
-      subject: service 
-        ? `Neue Kontaktanfrage - ${service}` 
-        : "Neue Kontaktanfrage",
-      html: `
-        <h2>Neue Kontaktanfrage</h2>
-        ${service ? `<p><strong>Service:</strong> ${service}</p>` : ""}
-        <p><strong>Name:</strong> ${name}</p>
-        <p><strong>E-Mail:</strong> ${email}</p>
-        ${phone ? `<p><strong>Telefon:</strong> ${phone}</p>` : ""}
-        <p><strong>Nachricht:</strong></p>
-        <p>${message.replace(/\n/g, "<br>")}</p>
-        <hr>
-        <p style="color: #666; font-size: 12px;">Gesendet am ${new Date().toLocaleString("de-DE")}</p>
-      `,
+      subject: betreff,
+      html,
     })
 
-    // Kunden-Bestätigung
-    await sendEmail({
-      to: email,
-      subject: "Ihre Kontaktanfrage bei High-End Homes",
-      html: `
-        <!DOCTYPE html>
-        <html lang="de">
-          <head>
-            <meta charset="UTF-8" />
-            <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-          </head>
-          <body style="margin:0;padding:24px;background:#f9fafb;font-family:Arial,sans-serif;">
-            <div style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;padding:32px;">
-              <h1 style="margin:0 0 16px 0;color:#111827;font-size:24px;">Ihre Kontaktanfrage bei High-End Homes</h1>
-              <p style="margin:0 0 16px 0;color:#4b5563;font-size:15px;line-height:1.6;">
-                Sehr geehrte/r ${name},
-              </p>
-              <p style="margin:0 0 16px 0;color:#4b5563;font-size:15px;line-height:1.6;">
-                vielen Dank für Ihre Nachricht. Wir haben Ihre Kontaktanfrage erhalten und werden uns zeitnah bei Ihnen melden.
-              </p>
-              <div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:12px;padding:20px;margin:24px 0;">
-                <h2 style="margin:0 0 12px 0;color:#111827;font-size:16px;">Ihre Nachricht</h2>
-                <p style="margin:0 0 8px 0;color:#4b5563;font-size:14px;line-height:1.5;">${message.replace(/\n/g, "<br>")}</p>
-                ${service ? `<p style="margin:0;color:#6b7280;font-size:13px;">Betreff: ${service}</p>` : ""}
-              </div>
-              <p style="margin:0 0 8px 0;color:#4b5563;font-size:15px;line-height:1.6;">
-                Mit freundlichen Grüßen<br />
-                <strong>High-End Homes</strong><br />
-                Bennet Pfeifer<br />
-                bennet.pfeifer@highendhomes.de
-              </p>
-              <hr style="border:0;border-top:1px solid #e5e7eb;margin:24px 0;" />
-              <p style="margin:0;color:#9ca3af;font-size:13px;line-height:1.5;">
-                High-End Homes<br />
-                Fachbetrieb für Entkernung, Entrümpelung und Hausauflösung<br />
-                Heidelberg & Rhein-Neckar
-              </p>
-            </div>
-          </body>
-        </html>
-      `,
-    })
+    // Bestätigung ohne Namen und Nutzertext (sonst Spam-Schleuder an fremde Adressen)
+    await sendeBestaetigung(
+      email,
+      "Ihre Kontaktanfrage bei High-End Homes",
+      bestaetigungHtml("Ihre Kontaktanfrage bei High-End Homes", "vielen Dank für Ihre Nachricht. Wir haben Ihre Kontaktanfrage erhalten und melden uns zeitnah bei Ihnen."),
+    )
 
     return NextResponse.json({ success: true })
   } catch (error) {
-    console.error("Error processing contact form:", error)
+    console.error("Error processing contact form:", error instanceof Error ? error.message : "unbekannt")
     return NextResponse.json(
       { error: "Interner Serverfehler" },
       { status: 500 }

@@ -75,6 +75,7 @@
     "eslint": "^9",
     "eslint-config-next": "15.3.0",
     "vercel": "47.0.4",
+    "vitest": "^3.2.7",
     "wrangler": "^3.78.0"
   },
   "overrides": {

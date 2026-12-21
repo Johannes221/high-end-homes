@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { CheckCircle2 } from "lucide-react"
+import { useSpamschutz } from "@/components/spamschutz"
 
 export function ContactForm() {
   const [name, setName] = useState("")
@@ -15,6 +16,7 @@ export function ContactForm() {
   const [submitting, setSubmitting] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const [error, setError] = useState("")
+  const { schutz, falle, erneuern } = useSpamschutz()
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -32,11 +34,13 @@ export function ContactForm() {
           email,
           phone,
           message,
+          ...schutz(),
         }),
       })
 
       if (!response.ok) {
-        throw new Error("Fehler beim Senden der Nachricht")
+        const data = await response.json().catch(() => ({}))
+        throw new Error(data.error || "Es ist ein Fehler aufgetreten. Bitte versuchen Sie es erneut.")
       }
 
       setSubmitted(true)
@@ -45,7 +49,8 @@ export function ContactForm() {
       setPhone("")
       setMessage("")
     } catch (err) {
-      setError("Es ist ein Fehler aufgetreten. Bitte versuchen Sie es erneut.")
+      erneuern()
+      setError(err instanceof Error ? err.message : "Es ist ein Fehler aufgetreten. Bitte versuchen Sie es erneut.")
     } finally {
       setSubmitting(false)
     }
@@ -74,7 +79,8 @@ export function ContactForm() {
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-      <form onSubmit={handleSubmit} className="lg:col-span-2 bg-[var(--bg-2)] border p-8" style={{ borderColor: 'rgba(255,255,255,0.06)', borderRadius: '3px' }}>
+      <form onSubmit={handleSubmit} className="relative lg:col-span-2 bg-[var(--bg-2)] border p-8" style={{ borderColor: 'rgba(255,255,255,0.06)', borderRadius: '3px' }}>
+        {falle}
         <div className="space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div>

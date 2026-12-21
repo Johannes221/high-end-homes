@@ -7,6 +7,7 @@ import { Footer } from "@/components/footer-new"
 import { Button } from "@/components/ui/button"
 import { ArrowRight, CheckCircle2, Info, ChevronDown, Mail, Phone } from "lucide-react"
 import { ReactNode } from "react"
+import { useSpamschutz } from "@/components/spamschutz"
 
 interface ServicePageLayoutProps {
   title: string
@@ -49,6 +50,7 @@ export function ServicePageLayout({
   })
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submitStatus, setSubmitStatus] = useState<"idle" | "success" | "error">("idle")
+  const { schutz, falle, erneuern } = useSpamschutz()
 
   const toggleFaq = (index: number) => {
     setOpenFaqIndex(openFaqIndex === index ? null : index)
@@ -65,7 +67,8 @@ export function ServicePageLayout({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...contactForm,
-          service: title
+          service: title,
+          ...schutz(),
         })
       })
 
@@ -73,9 +76,11 @@ export function ServicePageLayout({
         setSubmitStatus("success")
         setContactForm({ name: "", email: "", phone: "", message: "" })
       } else {
+        erneuern()
         setSubmitStatus("error")
       }
     } catch (error) {
+      erneuern()
       setSubmitStatus("error")
     } finally {
       setIsSubmitting(false)
@@ -254,7 +259,8 @@ export function ServicePageLayout({
                 <h3 className="text-xl text-white mb-6" style={{ fontFamily: 'var(--font-headline)', fontWeight: 500 }}>
                   Nachricht senden
                 </h3>
-                <form onSubmit={handleContactSubmit} className="space-y-4">
+                <form onSubmit={handleContactSubmit} className="relative space-y-4">
+                  {falle}
                   <div>
                     <input
                       type="text"
