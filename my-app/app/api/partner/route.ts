@@ -1,25 +1,30 @@
 import { NextRequest, NextResponse } from "next/server"
 
 import { sendEmail } from "@/lib/email"
+import { bestaetigungHtml, deckel, escapeHtml as escape, meldeVerdacht, schutzAntwort, sendeBestaetigung, spamVerdacht } from "@/lib/spamschutz"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 
-function escape(value: unknown): string {
-  if (value == null) return ""
-  return String(value)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-}
+const text = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "")
 
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json()
-    const { company, contact, trade, employees, region, email, phone, website, message } = body
+    const schutz = schutzAntwort(req, body ?? {})
+    if (schutz) return schutz
 
-    if (!company || !contact || !email || !trade) {
+    const company = text(body.company, 150)
+    const contact = text(body.contact, 100)
+    const trade = text(body.trade, 100)
+    const employees = text(body.employees, 40)
+    const region = text(body.region, 120)
+    const email = text(body.email, 200)
+    const phone = text(body.phone, 40)
+    const website = text(body.website, 200)
+    const message = text(body.message, 5000)
+
+    if (!company || !contact || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !trade) {
       return NextResponse.json(
         { error: "Firma, Ansprechpartner, E-Mail und Gewerk sind erforderlich." },
         { status: 400 },
@@ -48,39 +53,35 @@ export async function POST(req: NextRequest) {
       }
       <p style="color:#999;font-size:12px;margin-top:32px;">Eingegangen ${new Date().toLocaleString("de-DE")}</p>
     `
+    const betreff = `Partner-Anfrage – ${trade} – ${company}`
 
-    const internal = await sendEmail({
-      to: recipient,
-      subject: `Partner-Anfrage – ${trade} – ${company}`,
-      html,
-    })
+    // Website-Feld bewusst nicht im Filter: Partner nennen ihre Website zu Recht
+    const verdacht = spamVerdacht({ name: contact, texte: [company, trade, region, message] })
+    if (verdacht) {
+      await meldeVerdacht(verdacht, betreff, html)
+      return NextResponse.json({ success: true })
+    }
+
+    if (!deckel.anfrage.erlaubt("alle")) {
+      console.error("[partner] Stundendeckel für Anfrage-Mails erreicht")
+      return NextResponse.json({ error: "Zu viele Anfragen. Bitte versuchen Sie es später erneut." }, { status: 429 })
+    }
+
+    const internal = await sendEmail({ to: recipient, subject: betreff, html })
 
     if (!internal.success) {
       return NextResponse.json({ error: "Mailversand fehlgeschlagen." }, { status: 500 })
     }
 
-    await sendEmail({
-      to: email,
-      subject: "Deine Partner-Anfrage bei High-End Homes",
-      html: `
-        <div style="font-family:Arial,sans-serif;max-width:600px;padding:32px;background:#fff;border:1px solid #eee;border-radius:12px;">
-          <h2 style="margin:0 0 16px 0;">Anfrage erhalten</h2>
-          <p style="line-height:1.6;color:#444;">Hi ${escape(contact)},</p>
-          <p style="line-height:1.6;color:#444;">
-            danke für deine Anfrage. Wir melden uns innerhalb weniger Tage bei <strong>${escape(company)}</strong>, um die nächsten Schritte zu besprechen.
-          </p>
-          <p style="line-height:1.6;color:#444;margin-top:24px;">
-            Viele Grüße<br/>
-            <strong>High-End Homes</strong><br/>
-            Bennet Pfeifer
-          </p>
-        </div>
-      `,
-    })
+    await sendeBestaetigung(
+      email,
+      "Deine Partner-Anfrage bei High-End Homes",
+      bestaetigungHtml("Anfrage erhalten", "danke für deine Anfrage. Wir melden uns innerhalb weniger Tage, um die nächsten Schritte zu besprechen.", "Hallo,", "Viele Grüße"),
+    )
 
     return NextResponse.json({ success: true })
   } catch (err) {
-    console.error("[partner] error:", err)
+    console.error("[partner] error:", err instanceof Error ? err.message : "unbekannt")
     return NextResponse.json({ error: "Interner Serverfehler" }, { status: 500 })
   }
 }

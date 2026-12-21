@@ -1,5 +1,6 @@
 "use client"
 
+import { useSpamschutz } from "@/components/spamschutz"
 import { useState } from "react"
 
 const TRADES = [
@@ -21,6 +22,7 @@ type Status = "idle" | "sending" | "success" | "error"
 export function PartnerForm() {
   const [status, setStatus] = useState<Status>("idle")
   const [errorMsg, setErrorMsg] = useState("")
+  const { schutz, falle, erneuern } = useSpamschutz()
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -44,7 +46,7 @@ export function PartnerForm() {
       const res = await fetch("/api/partner", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ ...payload, ...schutz() }),
       })
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
@@ -53,6 +55,7 @@ export function PartnerForm() {
       setStatus("success")
       ;(e.target as HTMLFormElement).reset()
     } catch (err) {
+      erneuern()
       setStatus("error")
       setErrorMsg(err instanceof Error ? err.message : "Senden fehlgeschlagen")
     }
@@ -80,7 +83,8 @@ export function PartnerForm() {
   const labelStyle = { color: "rgba(255,255,255,0.5)" } as const
 
   return (
-    <form onSubmit={onSubmit} className="space-y-5">
+    <form onSubmit={onSubmit} className="relative space-y-5">
+      {falle}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         <div>
           <label className={labelCls} style={labelStyle}>

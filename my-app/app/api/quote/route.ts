@@ -5,6 +5,7 @@ import { NextResponse } from "next/server"
 
 import { sendEmail } from "@/lib/email"
 import { prisma } from "@/lib/prisma"
+import { bestaetigungHtml, deckel, meldeVerdacht, schutzAntwort, sendeBestaetigung, spamVerdacht } from "@/lib/spamschutz"
 import {
   escapeHtml,
   estimatePriceRange,
@@ -46,14 +47,15 @@ function buildCorsHeaders(request: Request) {
   return headers
 }
 
-function jsonWithCors(request: Request, body: unknown, init?: ResponseInit) {
-  const response = NextResponse.json(body, init)
-  const corsHeaders = buildCorsHeaders(request)
-
-  corsHeaders.forEach((value, key) => {
+function corsHeadersAuf(request: Request, response: Response) {
+  buildCorsHeaders(request).forEach((value, key) => {
     response.headers.set(key, value)
   })
+}
 
+function jsonWithCors(request: Request, body: unknown, init?: ResponseInit) {
+  const response = NextResponse.json(body, init)
+  corsHeadersAuf(request, response)
   return response
 }
 
@@ -160,67 +162,16 @@ async function sendQuoteNotificationEmail({
     })
   }
 
-  // Kunden-Bestätigung
+  // Bestätigung ohne Namen und Nutzertext (sonst Spam-Schleuder an fremde Adressen)
   if (submission.email) {
-    const customerHtml = `
-      <!DOCTYPE html>
-      <html lang="de">
-        <head>
-          <meta charSet="UTF-8" />
-          <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-          <title>Ihre Anfrage bei High-End Homes</title>
-        </head>
-        <body style="margin:0;padding:24px;background:#f9fafb;font-family:Arial,sans-serif;">
-          <div style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;padding:32px;">
-            <h1 style="margin:0 0 16px 0;color:#111827;font-size:24px;">Ihre Anfrage bei High-End Homes</h1>
-            <p style="margin:0 0 16px 0;color:#4b5563;font-size:15px;line-height:1.6;">
-              Sehr geehrte/r ${escapeHtml(submission.name)},
-            </p>
-            <p style="margin:0 0 16px 0;color:#4b5563;font-size:15px;line-height:1.6;">
-              vielen Dank für Ihre Anfrage bezüglich <strong>${escapeHtml(submission.type || "Ihrem Projekt")}</strong>. Wir haben Ihre Angaben erhalten und werden uns zeitnah bei Ihnen melden.
-            </p>
-            <div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:12px;padding:20px;margin:24px 0;">
-              <h2 style="margin:0 0 12px 0;color:#111827;font-size:16px;">Ihre Angaben</h2>
-              <table style="width:100%;border-collapse:collapse;">
-                <tr>
-                  <td style="padding:8px 0;color:#6b7280;font-size:14px;">Service:</td>
-                  <td style="padding:8px 0;color:#111827;font-size:14px;font-weight:700;text-align:right;">${escapeHtml(submission.type || "-")}</td>
-                </tr>
-                <tr>
-                  <td style="padding:8px 0;color:#6b7280;font-size:14px;">Adresse:</td>
-                  <td style="padding:8px 0;color:#111827;font-size:14px;font-weight:700;text-align:right;">${escapeHtml(submission.address || "-")}</td>
-                </tr>
-                <tr>
-                  <td style="padding:8px 0;color:#6b7280;font-size:14px;">Fläche:</td>
-                  <td style="padding:8px 0;color:#111827;font-size:14px;font-weight:700;text-align:right;">${submission.squareMeters ? `${submission.squareMeters} m²` : "-"}</td>
-                </tr>
-              </table>
-            </div>
-            <p style="margin:0 0 16px 0;color:#4b5563;font-size:15px;line-height:1.6;">
-              Wir prüfen Ihre Anfrage und setzen uns in Kürze mit Ihnen in Verbindung, um weitere Details zu besprechen und Ihnen ein unverbindliches Angebot zu unterbreiten.
-            </p>
-            <p style="margin:0 0 8px 0;color:#4b5563;font-size:15px;line-height:1.6;">
-              Mit freundlichen Grüßen<br />
-              <strong>High-End Homes</strong><br />
-              Bennet Pfeifer<br />
-              bennet.pfeifer@highendhomes.de
-            </p>
-            <hr style="border:0;border-top:1px solid #e5e7eb;margin:24px 0;" />
-            <p style="margin:0;color:#9ca3af;font-size:13px;line-height:1.5;">
-              High-End Homes<br />
-              Fachbetrieb für Entkernung, Entrümpelung und Hausauflösung<br />
-              Heidelberg & Rhein-Neckar
-            </p>
-          </div>
-        </body>
-      </html>
-    `
-
-    await sendEmail({
-      to: submission.email,
-      subject: `Ihre Anfrage bei High-End Homes - ${submission.type || "Bestätigung"}`,
-      html: customerHtml,
-    })
+    await sendeBestaetigung(
+      submission.email,
+      "Ihre Anfrage bei High-End Homes",
+      bestaetigungHtml(
+        "Ihre Anfrage bei High-End Homes",
+        "vielen Dank für Ihre Anfrage. Wir prüfen Ihre Angaben und melden uns in Kürze, um Details zu besprechen und Ihnen ein unverbindliches Angebot zu machen.",
+      ),
+    )
   }
 }
 
@@ -259,6 +210,11 @@ export async function OPTIONS(request: Request) {
 export async function POST(request: Request) {
   try {
     const rawBody = await request.json()
+    const schutz = schutzAntwort(request, rawBody ?? {})
+    if (schutz) {
+      corsHeadersAuf(request, schutz)
+      return schutz
+    }
     const submission = normalizeSubmission(rawBody)
     const persistedSubmission = sanitizeQuotePayloadForPersistence(submission)
 
@@ -272,6 +228,25 @@ export async function POST(request: Request) {
 
     const complexity = evaluateComplexity(submission)
     const estimate = estimatePriceRange(submission, complexity)
+
+    // Spamverdacht: nicht speichern, nicht an High-End Homes, keine Bestätigung, Bot sieht Erfolg
+    const verdacht = spamVerdacht({
+      name: submission.name,
+      texte: [submission.notes, submission.company, submission.address, submission.valuables, submission.quantityEstimate, submission.desiredDate].map((x) => String(x ?? "")),
+    })
+    if (verdacht) {
+      meldeVerdacht(
+        verdacht,
+        `Angebot ${submission.type || "Anfrage"} von ${submission.name}`,
+        buildEmailHtml(submission, complexity.score, complexity.level, complexity.effortRange, estimate.min, estimate.max, complexity.flags),
+      ).catch(() => console.error("[quote] Spamverdacht-Mail fehlgeschlagen"))
+      return jsonWithCors(request, { success: true })
+    }
+
+    if (!deckel.anfrage.erlaubt("alle")) {
+      console.error("[quote] Stundendeckel für Anfragen erreicht")
+      return jsonWithCors(request, { success: false, error: "Zu viele Anfragen. Bitte versuchen Sie es später erneut." }, { status: 429 })
+    }
 
     const savedRequest = await prisma.quoteRequest.create({
       data: {

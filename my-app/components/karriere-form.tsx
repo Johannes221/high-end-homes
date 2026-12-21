@@ -1,5 +1,6 @@
 "use client"
 
+import { useSpamschutz } from "@/components/spamschutz"
 import { useState, useRef } from "react"
 
 const POSITIONS = [
@@ -14,6 +15,7 @@ type Status = "idle" | "sending" | "success" | "error"
 export function KarriereForm({ defaultPosition }: { defaultPosition?: string }) {
   const [status, setStatus] = useState<Status>("idle")
   const [errorMsg, setErrorMsg] = useState("")
+  const { schutz, falle, erneuern } = useSpamschutz()
   const fileRef = useRef<HTMLInputElement>(null)
 
   async function readFileAsBase64(file: File): Promise<{ name: string; mime: string; data: string }> {
@@ -61,7 +63,7 @@ export function KarriereForm({ defaultPosition }: { defaultPosition?: string }) 
       const res = await fetch("/api/karriere", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ ...payload, ...schutz() }),
       })
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
@@ -70,6 +72,7 @@ export function KarriereForm({ defaultPosition }: { defaultPosition?: string }) 
       setStatus("success")
       ;(e.target as HTMLFormElement).reset()
     } catch (err) {
+      erneuern()
       setStatus("error")
       setErrorMsg(err instanceof Error ? err.message : "Senden fehlgeschlagen")
     }
@@ -95,7 +98,8 @@ export function KarriereForm({ defaultPosition }: { defaultPosition?: string }) 
     "w-full bg-[#0A1330] border border-[rgba(255,255,255,0.12)] px-4 py-3 text-white placeholder-[rgba(255,255,255,0.35)] focus:outline-none focus:border-[#c9a45c] transition-colors"
 
   return (
-    <form onSubmit={onSubmit} className="space-y-5">
+    <form onSubmit={onSubmit} className="relative space-y-5">
+      {falle}
       <div>
         <label className="block text-xs uppercase tracking-[0.2em] mb-2" style={{ color: "rgba(255,255,255,0.5)" }}>
           Position
